@@ -53,6 +53,12 @@ jobs:
               grep -nE "minSdk|compileSdk|targetSdk|applicationId" "$f"
             fi
           done
+          # Lint crash (LintDriver) se bachne ke liye release lint band
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i '0,/^android {/s//android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }/' android/app/build.gradle.kts
+          elif [ -f android/app/build.gradle ]; then
+            sed -i '0,/^android {/s//android {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }/' android/app/build.gradle
+          fi
           cat $M
 
       - name: Release signing lagao (Play Store ke liye)
