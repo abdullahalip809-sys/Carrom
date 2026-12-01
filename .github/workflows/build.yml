@@ -1,4 +1,4 @@
-name: Build APK
+name: Build APK and AAB
 
 on:
   workflow_dispatch:
@@ -16,9 +16,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # Android 16 (API 36) target ke liye naya Flutter chahiye
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.27.4"
           channel: stable
 
       - name: Files ko sahi jagah rakho
@@ -39,7 +39,7 @@ jobs:
           cp -r /tmp/bak/lib lib
           cp /tmp/bak/pubspec.yaml pubspec.yaml
 
-      - name: AdMob App ID, internet permission, minSdk
+      - name: AdMob App ID, internet permission, SDK versions
         run: |
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' $M
@@ -47,26 +47,87 @@ jobs:
           sed -i 's/android:label="[^"]*"/android:label="Carrom"/' $M
           for f in android/app/build.gradle android/app/build.gradle.kts; do
             if [ -f "$f" ]; then
-              sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/; s/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/' "$f"
-              sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/; s/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 35/' "$f"
+              sed -i -E 's/minSdk(Version)?( =)? *flutter\.minSdkVersion/minSdk\2 23/' "$f"
+              sed -i -E 's/compileSdk(Version)?( =)? *flutter\.compileSdkVersion/compileSdk\2 36/' "$f"
+              sed -i -E 's/targetSdk(Version)?( =)? *flutter\.targetSdkVersion/targetSdk\2 36/' "$f"
+              grep -nE "minSdk|compileSdk|targetSdk|applicationId" "$f"
             fi
           done
-          for f in android/settings.gradle android/settings.gradle.kts; do
-            if [ -f "$f" ]; then
-              sed -i -E 's/(com\.android\.application"\)? version ")[0-9.]+"/\18.5.2"/' "$f"
-              grep -n "com.android.application" "$f"
-            fi
-          done
-          sed -i -E 's#gradle-[0-9.]+-(all|bin)\.zip#gradle-8.7-all.zip#' android/gradle/wrapper/gradle-wrapper.properties
-          cat android/gradle/wrapper/gradle-wrapper.properties
           cat $M
 
-      - name: APK banao
+      - name: Release signing lagao (Play Store ke liye)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "KEYSTORE_BASE64 secret nahi mila, release signing skip ho raha hai"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          {
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storeFile=upload-keystore.jks"
+          } > android/key.properties
+          python3 - <<'PY'
+          import os, re
+          kts = "android/app/build.gradle.kts"
+          groovy = "android/app/build.gradle"
+          if os.path.exists(kts):
+              s = open(kts).read()
+              imports = 'import java.util.Properties\nimport java.io.FileInputStream\n\n'
+              head = ('val keystoreProperties = Properties()\n'
+                      'val keystorePropertiesFile = rootProject.file("key.properties")\n'
+                      'if (keystorePropertiesFile.exists()) {\n'
+                      '    keystoreProperties.load(FileInputStream(keystorePropertiesFile))\n}\n\n')
+              signing = ('    signingConfigs {\n'
+                         '        create("release") {\n'
+                         '            keyAlias = keystoreProperties["keyAlias"] as String\n'
+                         '            keyPassword = keystoreProperties["keyPassword"] as String\n'
+                         '            storeFile = file(keystoreProperties["storeFile"] as String)\n'
+                         '            storePassword = keystoreProperties["storePassword"] as String\n'
+                         '        }\n    }\n\n')
+              s = imports + s.replace("android {", head + "android {", 1)
+              s = s.replace("    buildTypes {", signing + "    buildTypes {", 1)
+              s = re.sub(r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
+                         'signingConfig = signingConfigs.getByName("release")', s)
+              open(kts, "w").write(s)
+          elif os.path.exists(groovy):
+              s = open(groovy).read()
+              head = ('def keystoreProperties = new Properties()\n'
+                      'def keystorePropertiesFile = rootProject.file("key.properties")\n'
+                      'if (keystorePropertiesFile.exists()) {\n'
+                      '    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))\n}\n\n')
+              signing = ('    signingConfigs {\n'
+                         '        release {\n'
+                         '            keyAlias keystoreProperties["keyAlias"]\n'
+                         '            keyPassword keystoreProperties["keyPassword"]\n'
+                         '            storeFile file(keystoreProperties["storeFile"])\n'
+                         '            storePassword keystoreProperties["storePassword"]\n'
+                         '        }\n    }\n\n')
+              s = s.replace("android {", head + "android {", 1)
+              s = s.replace("    buildTypes {", signing + "    buildTypes {", 1)
+              s = re.sub(r'signingConfig\s+signingConfigs\.debug',
+                         'signingConfig signingConfigs.release', s)
+              open(groovy, "w").write(s)
+          PY
+          grep -n "signingConfig" android/app/build.gradle* || true
+
+      - name: APK aur AAB banao
         run: |
           flutter pub get
           flutter build apk --release
+          flutter build appbundle --release
 
       - uses: actions/upload-artifact@v4
         with:
           name: carrom-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carrom-aab
+          path: build/app/outputs/bundle/release/app-release.aab
