@@ -29,10 +29,11 @@ const List<Offset> pockets = [
   Offset(boardSize - pocketInset, boardSize - pocketInset),
 ];
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await MobileAds.instance.initialize();
   runApp(const CarromApp());
+  MobileAds.instance.initialize();
+}
 }
 
 class CarromApp extends StatelessWidget {
