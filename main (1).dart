@@ -34,7 +34,7 @@ void main() {
   runApp(const CarromApp());
   MobileAds.instance.initialize();
 }
-}
+
 
 class CarromApp extends StatelessWidget {
   const CarromApp({super.key});
