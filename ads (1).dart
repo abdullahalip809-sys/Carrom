@@ -6,8 +6,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 /// Apni AdMob IDs (Android). Testing ke waqt `useTestAds = true` kar do,
 /// taaki galti se apne asli ads par click na ho.
 class AdIds {
-  static const bool useTestAds = false;
-
+  static const bool useTestAds = true;
   static String get banner {
     if (useTestAds || !Platform.isAndroid) {
       return Platform.isAndroid
