@@ -59,7 +59,10 @@ jobs:
           elif [ -f android/app/build.gradle ]; then
             sed -i '0,/^android {/s//android {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }/' android/app/build.gradle
           fi
+          printf '%s\n' '-keep class * extends androidx.room.RoomDatabase { <init>(); }' '-keep class androidx.work.impl.** { *; }' >> android/app/proguard-rules.pro
           cat $M
+                    
+         
 
       - name: Release signing lagao (Play Store ke liye)
         env:
